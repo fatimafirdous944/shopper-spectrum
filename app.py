@@ -1,14 +1,14 @@
 """Shopper Spectrum: customer segmentation and product recommendations (Streamlit app)."""
 from pathlib import Path
 
-import joblib
+import json
+
 import numpy as np
-import pandas as pd
 import streamlit as st
 
 HERE = Path(__file__).parent
 # Models are normally in an "artifacts" folder, but also work if placed next to app.py
-ART = HERE / "artifacts" if (HERE / "artifacts" / "segmentation_model.joblib").exists() else HERE
+ART = HERE / "artifacts" if (HERE / "artifacts" / "segmentation_params.json").exists() else HERE
 
 st.set_page_config(page_title="Shopper Spectrum", page_icon="🛒", layout="centered")
 
@@ -22,14 +22,18 @@ SEGMENT_INFO = {
 
 @st.cache_resource(show_spinner="Loading models...")
 def load_artifacts():
-    """Load saved models once. Returns (bundle, neighbours, popularity) or raises a clear error."""
+    """Load the saved models (plain JSON, so no scikit-learn is needed to run the app)."""
     try:
-        bundle = joblib.load(ART / "segmentation_model.joblib")
-        neighbours = joblib.load(ART / "product_neighbours.joblib")
-        popularity = joblib.load(ART / "product_popularity.joblib")
+        with open(ART / "segmentation_params.json") as f:
+            params = json.load(f)
+        with open(ART / "product_neighbours.json") as f:
+            neighbours = json.load(f)
+        with open(ART / "product_popularity.json") as f:
+            popularity = json.load(f)
     except FileNotFoundError as exc:
-        raise RuntimeError(f"Model file missing: {exc.filename}. Upload the 3 .joblib files (in an 'artifacts' folder or next to app.py).") from exc
-    return bundle, neighbours, popularity
+        raise RuntimeError(f"Model file missing: {exc.filename}. Upload the 3 .json files "
+                           "(in an 'artifacts' folder or next to app.py).") from exc
+    return params, neighbours, popularity
 
 
 def find_product(query, neighbours, popularity):
@@ -41,18 +45,19 @@ def find_product(query, neighbours, popularity):
     return (matches[0], matches[1:6]) if matches else (None, [])
 
 
-def predict_segment(bundle, recency, frequency, monetary):
-    """Scale raw RFM exactly as in training (log1p + StandardScaler) and predict the cluster."""
-    row = pd.DataFrame([[recency, frequency, monetary]], columns=bundle["features"])
-    cluster = int(bundle["kmeans"].predict(bundle["scaler"].transform(np.log1p(row)))[0])
-    return bundle["label_map"][cluster]
+def predict_segment(params, recency, frequency, monetary):
+    """Same steps as training: log1p -> standardise -> nearest K-Means centre -> segment name."""
+    x = np.log1p(np.array([recency, frequency, monetary], dtype=float))
+    z = (x - np.array(params["mean"])) / np.array(params["scale"])
+    cluster = int(np.argmin(((np.array(params["centers"]) - z) ** 2).sum(axis=1)))
+    return params["label_map"][str(cluster)]
 
 
 st.title("🛒 Shopper Spectrum")
 st.caption("Customer segmentation and product recommendations for e-commerce")
 
 try:
-    bundle, neighbours, popularity = load_artifacts()
+    params, neighbours, popularity = load_artifacts()
 except Exception as err:  # show a friendly message instead of a stack trace
     st.error(str(err))
     st.stop()
@@ -91,8 +96,7 @@ with tab_seg:
         if monetary <= 0:
             st.warning("Monetary value must be greater than 0.")
         else:
-            segment = predict_segment(bundle, recency, frequency, monetary)
+            segment = predict_segment(params, recency, frequency, monetary)
             icon, advice = SEGMENT_INFO.get(segment, ("", ""))
             st.success(f"{icon} Predicted segment: **{segment}**")
             st.write(advice)
-
