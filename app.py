@@ -6,7 +6,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-ART = Path(__file__).parent / "artifacts"
+HERE = Path(__file__).parent
+# Models are normally in an "artifacts" folder, but also work if placed next to app.py
+ART = HERE / "artifacts" if (HERE / "artifacts" / "segmentation_model.joblib").exists() else HERE
 
 st.set_page_config(page_title="Shopper Spectrum", page_icon="🛒", layout="centered")
 
@@ -26,7 +28,7 @@ def load_artifacts():
         neighbours = joblib.load(ART / "product_neighbours.joblib")
         popularity = joblib.load(ART / "product_popularity.joblib")
     except FileNotFoundError as exc:
-        raise RuntimeError(f"Model file missing: {exc.filename}. Run the notebook to create the 'artifacts' folder.") from exc
+        raise RuntimeError(f"Model file missing: {exc.filename}. Upload the 3 .joblib files (in an 'artifacts' folder or next to app.py).") from exc
     return bundle, neighbours, popularity
 
 
@@ -93,3 +95,4 @@ with tab_seg:
             icon, advice = SEGMENT_INFO.get(segment, ("", ""))
             st.success(f"{icon} Predicted segment: **{segment}**")
             st.write(advice)
+
